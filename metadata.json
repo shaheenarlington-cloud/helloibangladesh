@@ -1,0 +1,6 @@
+{
+  "name": "হ্যালো! সবার আগে বাংলাদেশ",
+  "description": "বাংলাদেশের নাগরিক, পেশাজীবী ও নেতৃত্বস্থানীয় ব্যক্তিত্বদের জন্য একটি আধুনিক নাগরিক ও পেশাদার নেটওয়ার্কিং প্ল্যাটফর্ম।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
