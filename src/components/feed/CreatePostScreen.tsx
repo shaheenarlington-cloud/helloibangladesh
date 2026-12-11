@@ -1,17 +1,27 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Globe, ImagePlus, MapPin, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, ImagePlus, X } from 'lucide-react';
 import { REGIONS } from '../../data/mockData';
-import { AudienceType, Member, PostCategory } from '../../types';
+import {
+  AudienceType,
+  CommunityGroup,
+  Member,
+  PostCategory,
+  PostPermissions,
+} from '../../types';
 import { Avatar } from '../ui/MediaElements';
+import { PermissionConfigurator } from './PermissionConfigurator';
 
 interface CreatePostScreenProps {
   currentUser: Member;
+  groups: CommunityGroup[];
+  members: Member[];
   onCancel: () => void;
   onPublish: (newPost: {
     title: string;
     content: string;
     category: PostCategory;
     audience: AudienceType;
+    permissions: PostPermissions;
     regionTag: string;
     image?: string;
     imageCaption?: string;
@@ -26,16 +36,38 @@ const CATEGORIES: PostCategory[] = [
   'পরিবেশ ও কৃষি',
 ];
 
+function deriveAudienceFromPermissions(permissions: PostPermissions): AudienceType {
+  switch (permissions.viewScope) {
+    case 'public':
+      return 'public';
+    case 'verified_only':
+      return 'professionals';
+    case 'selected_groups':
+      return 'selected_groups';
+    case 'selected_members':
+      return 'selected_members';
+    default:
+      return 'all';
+  }
+}
+
 export const CreatePostScreen: React.FC<CreatePostScreenProps> = ({
   currentUser,
+  groups,
+  members,
   onCancel,
   onPublish,
 }) => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [category, setCategory] = useState<PostCategory>('নগর উন্নয়ন');
-  const [audience, setAudience] = useState<AudienceType>('all');
   const [regionTag, setRegionTag] = useState(currentUser.region || 'ঢাকা');
+  const [permissions, setPermissions] = useState<PostPermissions>({
+    viewScope: 'all_members',
+    commentScope: 'all_members',
+    solutionScope: 'verified_only',
+    discussionScope: 'all_members',
+  });
   const [imagePreview, setImagePreview] = useState<string | undefined>(undefined);
   const [imageCaption, setImageCaption] = useState('');
   const [error, setError] = useState('');
@@ -58,12 +90,27 @@ export const CreatePostScreen: React.FC<CreatePostScreenProps> = ({
       setError('অনুগ্রহ করে পোস্টের শিরোনাম এবং মূল বক্তব্য লিখুন।');
       return;
     }
+    if (
+      permissions.viewScope === 'selected_groups' &&
+      (!permissions.viewGroupIds || permissions.viewGroupIds.length === 0)
+    ) {
+      setError('দৃশ্যমানতার জন্য অন্তত একটি কমিউনিটি গ্রুপ নির্বাচন করুন।');
+      return;
+    }
+    if (
+      permissions.viewScope === 'selected_members' &&
+      (!permissions.viewMemberIds || permissions.viewMemberIds.length === 0)
+    ) {
+      setError('দৃশ্যমানতার জন্য অন্তত একজন সদস্য নির্বাচন করুন।');
+      return;
+    }
     setError('');
     onPublish({
       title: title.trim(),
       content: content.trim(),
       category,
-      audience,
+      audience: deriveAudienceFromPermissions(permissions),
+      permissions,
       regionTag,
       image: imagePreview,
       imageCaption: imageCaption.trim() || undefined,
@@ -98,63 +145,7 @@ export const CreatePostScreen: React.FC<CreatePostScreenProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-          {/* Audience Selector */}
-          <div>
-            <span className="block text-sm font-semibold text-[#0f172a] mb-2">কারা দেখতে পাবেন (শ্রোতা নির্বাচন)</span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setAudience('all')}
-                className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-                  audience === 'all'
-                    ? 'border-[#0d9488] bg-teal-50/50 text-[#0f172a]'
-                    : 'border-slate-200 bg-[#f7f9fb] text-slate-700 hover:bg-[#f2f4f6]'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold">
-                  <Globe className={`w-4 h-4 ${audience === 'all' ? 'text-[#0d9488]' : 'text-slate-500'}`} />
-                  সকল সদস্যের জন্য
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">প্ল্যাটফর্মের সকল নাগরিক</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAudience('professionals')}
-                className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-                  audience === 'professionals'
-                    ? 'border-[#0d9488] bg-teal-50/50 text-[#0f172a]'
-                    : 'border-slate-200 bg-[#f7f9fb] text-slate-700 hover:bg-[#f2f4f6]'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold">
-                  <ShieldCheck
-                    className={`w-4 h-4 ${audience === 'professionals' ? 'text-[#0d9488]' : 'text-slate-500'}`}
-                  />
-                  যাচাইকৃত পেশাজীবী
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">পেশাদার ও গবেষক ফোরাম</p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAudience('regional')}
-                className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-                  audience === 'regional'
-                    ? 'border-[#0d9488] bg-teal-50/50 text-[#0f172a]'
-                    : 'border-slate-200 bg-[#f7f9fb] text-slate-700 hover:bg-[#f2f4f6]'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-xs font-bold">
-                  <MapPin className={`w-4 h-4 ${audience === 'regional' ? 'text-[#0d9488]' : 'text-slate-500'}`} />
-                  আঞ্চলিক ফোরাম
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">নির্দিষ্ট জেলা ও অঞ্চল</p>
-              </button>
-            </div>
-          </div>
-
+        <form onSubmit={handleSubmit} className="mt-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="post-category" className="block text-sm font-semibold text-[#0f172a] mb-1.5">
@@ -214,7 +205,7 @@ export const CreatePostScreen: React.FC<CreatePostScreenProps> = ({
             </label>
             <textarea
               id="post-body"
-              rows={6}
+              rows={5}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder="তথ্য, অভিজ্ঞতা ও গঠনমূলক সমাধানের প্রস্তাবনা এখানে লিখুন..."
@@ -254,13 +245,24 @@ export const CreatePostScreen: React.FC<CreatePostScreenProps> = ({
                 />
               </div>
             ) : (
-              <label className="flex flex-col items-center justify-center p-6 rounded-xl border border-dashed border-slate-300 bg-[#f7f9fb] hover:bg-[#f2f4f6] transition-colors cursor-pointer text-center">
-                <ImagePlus className="w-7 h-7 text-[#0d9488] mb-2" />
+              <label className="flex flex-col items-center justify-center p-5 rounded-xl border border-dashed border-slate-300 bg-[#f7f9fb] hover:bg-[#f2f4f6] transition-colors cursor-pointer text-center">
+                <ImagePlus className="w-6 h-6 text-[#0d9488] mb-1.5" />
                 <span className="text-sm font-semibold text-[#0f172a]">ছবি আপলোড করতে ক্লিক করুন</span>
-                <span className="text-xs text-slate-500 mt-1">JPG, PNG বা WebP ফরম্যাট সমর্থিত</span>
+                <span className="text-xs text-slate-500 mt-0.5">JPG, PNG বা WebP ফরম্যাট সমর্থিত</span>
                 <input type="file" accept="image/*" onChange={handleImageSelect} className="sr-only" />
               </label>
             )}
+          </div>
+
+          {/* Independent Granular Audience & Privacy Controls */}
+          <div className="pt-2 border-t border-slate-100">
+            <PermissionConfigurator
+              permissions={permissions}
+              onChange={setPermissions}
+              groups={groups}
+              members={members}
+              currentUserId={currentUser.id}
+            />
           </div>
 
           <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-center justify-end gap-3">

@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   CornerDownRight,
   Edit3,
+  Flag,
   Globe,
   Heart,
+  Lock,
   MapPin,
   MessageSquare,
   Send,
@@ -16,28 +18,41 @@ import {
   ThumbsUp,
   Trash2,
 } from 'lucide-react';
-import { AppScreen, Member, Post } from '../../types';
-import { getAudienceLabel, toBengaliNumber } from '../../utils/formatters';
+import {
+  canCommentOnPost,
+  canParticipateInPostDiscussion,
+  canSuggestSolutionOnPost,
+} from '../../services/apiContract';
+import { AppScreen, CommunityGroup, Member, Post, PostPermissions } from '../../types';
+import {
+  getAudienceLabel,
+  getPermissionScopeLabel,
+  toBengaliNumber,
+} from '../../utils/formatters';
 import { Avatar, MediaImage } from '../ui/MediaElements';
+import { PermissionConfigurator } from './PermissionConfigurator';
 
 interface PostDetailScreenProps {
   post: Post;
   members: Member[];
+  groups: CommunityGroup[];
   currentUser: Member;
   onBack: () => void;
   onNavigate: (screen: AppScreen, targetId?: string) => void;
   onToggleLike: (postId: string) => void;
   onToggleBookmark: (postId: string) => void;
-  onEditPost: (postId: string, title: string, content: string) => void;
+  onEditPost: (postId: string, title: string, content: string, permissions?: PostPermissions) => void;
   onDeletePost: (postId: string) => void;
   onAddComment: (postId: string, content: string) => void;
   onToggleCommentLike: (postId: string, commentId: string) => void;
   onAddReply: (postId: string, commentId: string, content: string) => void;
+  onOpenReportModal: (targetType: 'post' | 'comment', targetId: string, targetTitle: string) => void;
 }
 
 export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
   post,
   members,
+  groups,
   currentUser,
   onBack,
   onNavigate,
@@ -48,10 +63,12 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
   onAddComment,
   onToggleCommentLike,
   onAddReply,
+  onOpenReportModal,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(post.title);
   const [editContent, setEditContent] = useState(post.content);
+  const [editPermissions, setEditPermissions] = useState<PostPermissions>(post.permissions);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [newComment, setNewComment] = useState('');
@@ -63,13 +80,21 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
   const author = memberMap.get(post.authorId) || currentUser;
   const canManage = post.authorId === currentUser.id || currentUser.role === 'admin';
 
+  const userJoinedGroupIds = groups
+    .filter((g) => g.isJoined || g.memberIds.includes(currentUser.id))
+    .map((g) => g.id);
+
+  const canComment = canCommentOnPost(post, currentUser, userJoinedGroupIds);
+  const canSuggest = canSuggestSolutionOnPost(post, currentUser, userJoinedGroupIds);
+  const canDiscuss = canParticipateInPostDiscussion(post, currentUser, userJoinedGroupIds);
+
   const totalComments =
     post.comments.length + post.comments.reduce((acc, c) => acc + c.replies.length, 0);
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTitle.trim() || !editContent.trim()) return;
-    onEditPost(post.id, editTitle.trim(), editContent.trim());
+    onEditPost(post.id, editTitle.trim(), editContent.trim(), editPermissions);
     setIsEditing(false);
   };
 
@@ -95,7 +120,7 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -105,51 +130,63 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
           ফিডে ফিরে যান
         </button>
 
-        {canManage && !isEditing && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setEditTitle(post.title);
-                setEditContent(post.content);
-                setIsEditing(true);
-              }}
-              className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-[#f2f4f6] text-xs font-semibold text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5 text-[#0d9488]" />
-              সম্পাদনা
-            </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenReportModal('post', post.id, post.title)}
+            className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-xs font-semibold text-slate-600 hover:text-rose-700 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            রিপোর্ট
+          </button>
 
-            {confirmDelete ? (
-              <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1">
-                <span className="text-xs font-medium text-rose-800">মুছে ফেলবেন?</span>
-                <button
-                  type="button"
-                  onClick={() => onDeletePost(post.id)}
-                  className="px-2 py-1 rounded-lg bg-rose-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  হ্যাঁ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="px-2 py-1 rounded-lg bg-white text-slate-700 text-xs font-semibold border border-slate-200 cursor-pointer"
-                >
-                  না
-                </button>
-              </div>
-            ) : (
+          {canManage && !isEditing && (
+            <>
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="h-9 px-3.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={() => {
+                  setEditTitle(post.title);
+                  setEditContent(post.content);
+                  setEditPermissions(post.permissions);
+                  setIsEditing(true);
+                }}
+                className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-[#f2f4f6] text-xs font-semibold text-[#0f172a] inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                মুছে ফেলুন
+                <Edit3 className="w-3.5 h-3.5 text-[#0d9488]" />
+                সম্পাদনা ও অনুমতি
               </button>
-            )}
-          </div>
-        )}
+
+              {confirmDelete ? (
+                <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1">
+                  <span className="text-xs font-medium text-rose-800">মুছে ফেলবেন?</span>
+                  <button
+                    type="button"
+                    onClick={() => onDeletePost(post.id)}
+                    className="px-2 py-1 rounded-lg bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    হ্যাঁ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="px-2 py-1 rounded-lg bg-white text-slate-700 text-xs font-semibold border border-slate-200 cursor-pointer"
+                  >
+                    না
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="h-9 px-3.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  মুছে ফেলুন
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Main Post Article */}
@@ -190,9 +227,13 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mt-4">
           <span className="inline-flex items-center gap-1 font-semibold text-[#0d9488]">
-            {post.audience === 'all' && <Globe className="w-3.5 h-3.5" />}
-            {post.audience === 'professionals' && <ShieldCheck className="w-3.5 h-3.5" />}
-            {post.audience === 'regional' && <MapPin className="w-3.5 h-3.5" />}
+            {post.audience === 'all' || post.audience === 'public' ? (
+              <Globe className="w-3.5 h-3.5" />
+            ) : post.audience === 'professionals' ? (
+              <ShieldCheck className="w-3.5 h-3.5" />
+            ) : (
+              <MapPin className="w-3.5 h-3.5" />
+            )}
             {getAudienceLabel(post.audience)}
           </span>
           <span aria-hidden="true">·</span>
@@ -203,8 +244,36 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
           <span>{post.createdAt}</span>
         </div>
 
+        {/* Independent Permissions Summary */}
+        <div className="mt-4 p-3.5 rounded-xl bg-[#f7f9fb] border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div>
+            <p className="text-slate-500">দৃশ্যমানতা</p>
+            <p className="font-semibold text-[#0f172a] mt-0.5">
+              {getPermissionScopeLabel(post.permissions.viewScope)}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-500">মন্তব্য</p>
+            <p className="font-semibold text-[#0f172a] mt-0.5">
+              {getPermissionScopeLabel(post.permissions.commentScope)}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-500">সমাধান প্রস্তাব</p>
+            <p className="font-semibold text-[#0f172a] mt-0.5">
+              {getPermissionScopeLabel(post.permissions.solutionScope)}
+            </p>
+          </div>
+          <div>
+            <p className="text-slate-500">আলোচনায় অংশগ্রহণ</p>
+            <p className="font-semibold text-[#0f172a] mt-0.5">
+              {getPermissionScopeLabel(post.permissions.discussionScope)}
+            </p>
+          </div>
+        </div>
+
         {isEditing ? (
-          <form onSubmit={handleSaveEdit} className="mt-5 space-y-4">
+          <form onSubmit={handleSaveEdit} className="mt-5 space-y-5">
             <div>
               <label htmlFor="edit-post-title" className="block text-xs font-semibold text-[#0f172a] mb-1">
                 শিরোনাম
@@ -229,6 +298,15 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
                 className="w-full p-4 rounded-xl border border-slate-200 bg-[#f7f9fb] text-sm leading-relaxed"
               />
             </div>
+
+            <PermissionConfigurator
+              permissions={editPermissions}
+              onChange={setEditPermissions}
+              groups={groups}
+              members={members}
+              currentUserId={currentUser.id}
+            />
+
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -246,7 +324,7 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
             </div>
           </form>
         ) : (
-          <div className="mt-4 space-y-5">
+          <div className="mt-5 space-y-5">
             <h1 className="text-xl sm:text-2xl font-bold text-[#0f172a] leading-snug">{post.title}</h1>
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
               {post.content}
@@ -307,40 +385,60 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
 
       {/* Discussion & Threaded Comments */}
       <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-8 space-y-6">
-        <h2 className="text-lg font-bold text-[#0f172a]">
-          আলোচনা ও মতামত ({toBengaliNumber(totalComments)})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold text-[#0f172a]">
+            আলোচনা ও মতামত ({toBengaliNumber(totalComments)})
+          </h2>
+          <div className="text-xs text-slate-500 flex items-center gap-3">
+            <span>সমাধান প্রস্তাব: {canSuggest ? 'অনুমোদিত' : 'সীমিত'}</span>
+            <span>·</span>
+            <span>আলোচনা: {canDiscuss ? 'অনুমোদিত' : 'সীমিত'}</span>
+          </div>
+        </div>
 
-        {/* Main Comment Composer */}
-        <form onSubmit={handleCommentSubmit} className="space-y-3">
-          <div className="flex items-start gap-3">
-            <Avatar src={currentUser.avatar} name={currentUser.name} initials={currentUser.initials} size="sm" />
-            <div className="flex-1">
-              <textarea
-                rows={3}
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                placeholder="এই বিষয়ে আপনার সুচিন্তিত মতামত বা পরামর্শ লিখুন..."
-                className="w-full p-3.5 rounded-xl border border-slate-200 bg-[#f7f9fb] text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#0d9488]/30 focus:border-[#0d9488] focus:bg-white"
-              />
-              <div className="flex justify-end mt-2.5">
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-xl bg-[#0f172a] hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  মতামত প্রকাশ করুন
-                </button>
+        {/* Main Comment Composer — Strictly Enforces commentScope */}
+        {canComment ? (
+          <form onSubmit={handleCommentSubmit} className="space-y-3">
+            <div className="flex items-start gap-3">
+              <Avatar src={currentUser.avatar} name={currentUser.name} initials={currentUser.initials} size="sm" />
+              <div className="flex-1">
+                <textarea
+                  rows={3}
+                  value={newComment}
+                  onChange={(e) => setNewComment(e.target.value)}
+                  placeholder="এই বিষয়ে আপনার সুচিন্তিত মতামত বা পরামর্শ লিখুন..."
+                  className="w-full p-3.5 rounded-xl border border-slate-200 bg-[#f7f9fb] text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#0d9488]/30 focus:border-[#0d9488] focus:bg-white"
+                />
+                <div className="flex justify-end mt-2.5">
+                  <button
+                    type="submit"
+                    className="h-10 px-5 rounded-xl bg-[#0f172a] hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    মতামত প্রকাশ করুন
+                  </button>
+                </div>
               </div>
             </div>
+          </form>
+        ) : (
+          <div className="p-4 rounded-xl bg-[#f7f9fb] border border-slate-200 text-sm text-slate-700 flex items-start gap-3">
+            <Lock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-[#0f172a]">মন্তব্য করার অনুমতি সীমিত</p>
+              <p className="text-xs text-slate-600 mt-0.5">
+                আপনি পোস্টটি পড়তে পারলেও লেখক মন্তব্য করার অনুমতি শুধুমাত্র &ldquo;
+                {getPermissionScopeLabel(post.permissions.commentScope)}&rdquo; হিসেবে নির্ধারণ করেছেন।
+              </p>
+            </div>
           </div>
-        </form>
+        )}
 
         {/* Threaded Comments List */}
         {post.comments.length === 0 ? (
           <div className="py-8 text-center border-t border-slate-100">
             <p className="text-sm font-medium text-slate-600">
-              এখনো কোনো মতামত দেওয়া হয়নি। আপনিই প্রথম আলোচনা শুরু করুন।
+              এখনো কোনো মতামত দেওয়া হয়নি।
             </p>
           </div>
         ) : (
@@ -388,18 +486,30 @@ export const PostDetailScreen: React.FC<PostDetailScreenProps> = ({
                           <ThumbsUp className="w-3.5 h-3.5" />
                           <span className="tabular-nums">{toBengaliNumber(comment.likes)}</span> সহমত
                         </button>
+
+                        {canDiscuss && (
+                          <button
+                            type="button"
+                            onClick={() => setReplyingToId(isReplying ? null : comment.id)}
+                            className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-[#0f172a] cursor-pointer"
+                          >
+                            <CornerDownRight className="w-3.5 h-3.5" />
+                            উত্তর দিন
+                          </button>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() => setReplyingToId(isReplying ? null : comment.id)}
-                          className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-[#0f172a] cursor-pointer"
+                          onClick={() => onOpenReportModal('comment', comment.id, comment.content)}
+                          className="inline-flex items-center gap-1 font-semibold text-slate-400 hover:text-rose-700 cursor-pointer"
                         >
-                          <CornerDownRight className="w-3.5 h-3.5" />
-                          উত্তর দিন
+                          <Flag className="w-3 h-3" />
+                          রিপোর্ট
                         </button>
                       </div>
 
                       {/* Nested Reply Composer */}
-                      {isReplying && (
+                      {isReplying && canDiscuss && (
                         <form
                           onSubmit={(e) => handleReplySubmit(e, comment.id)}
                           className="mt-3 flex items-center gap-2"
